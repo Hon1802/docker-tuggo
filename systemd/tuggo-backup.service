@@ -1,0 +1,10 @@
+[Unit]
+Description=tuggo: sao luu Postgres
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 {{CODE}}/tuggo backup
+Environment=TUGGO_ROOT={{ROOT}} PYTHONUNBUFFERED=1 LANG=C.UTF-8
+Nice=10
+IOSchedulingClass=idle

@@ -1,0 +1,9 @@
+[Unit]
+Description=tuggo: lich sao luu hang ngay
+
+[Timer]
+OnCalendar=*-*-* {{BACKUP_TIME}}:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target
