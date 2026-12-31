@@ -1,0 +1,48 @@
+name: {{NAME}}
+env: {{ENV}}
+{{^static}}
+
+postgres: { version: 16, memory: 1g, backup: true }
+{{#redis}}
+redis: { memory: 256m }
+{{/redis}}
+{{/static}}
+
+services:
+{{#static}}
+  web:
+    static: ./site
+    domain: {{DOMAIN}}
+{{#spa}}
+    spa: true
+{{/spa}}
+{{/static}}
+{{^static}}
+  api:
+    image: {{IMAGE}}
+    domain: {{DOMAIN}}
+    port: {{PORT}}
+    replicas: {{REPLICAS}}
+    balance: least_conn         # round_robin | least_conn | ip_hash
+    max_upload: 100m
+    timeout: 60s
+{{#health}}
+    health: {{HEALTH}}
+{{/health}}
+{{^health}}
+    # health: /api/health       # tuggo deploy gọi để biết bản mới đã sẵn sàng
+{{/health}}
+    memory: 512m
+    headers:
+      security: true
+      # require: { X-Api-Key: "env:GATE_KEY" }
+      # inject: { X-Internal-Key: "env:INTERNAL_KEY" }
+    # Đổi tên biến nếu ứng dụng không dùng DB_HOST, DB_PASSWORD...:
+    # env: { POSTGRES_HOST: db, POSTGRES_PASSWORD: "${DB_PASSWORD}" }
+{{#worker}}
+
+  worker:
+    image: {{IMAGE}}
+    command: {{WORKER}}
+{{/worker}}
+{{/static}}

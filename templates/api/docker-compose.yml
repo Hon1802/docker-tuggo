@@ -1,0 +1,108 @@
+name: {{PROJECT}}
+
+services:
+  api:
+    image: {{IMAGE}}
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      VIRTUAL_HOST: {{DOMAIN}}
+      VIRTUAL_PORT: "{{PORT}}"
+      LETSENCRYPT_HOST: {{DOMAIN}}
+    labels:
+      tuggo.max-upload: "100m"
+      tuggo.timeout: "60s"
+      tuggo.headers.security: "true"
+{{#health}}
+      tuggo.health: "{{HEALTH}}"
+{{/health}}
+{{^health}}
+      # Đường dẫn tuggo deploy gọi để biết bản mới đã sẵn sàng:
+      # tuggo.health: "/api/health"
+{{/health}}
+      # Bắt client gửi đúng khóa (webhook, server gọi server). Khóa đặt trong .env:
+      # tuggo.headers.require: "X-Api-Key=env:GATE_KEY"
+      # nginx tự gắn khóa khi chuyển request vào api:
+      # tuggo.headers.inject: "X-Internal-Key=env:INTERNAL_KEY"
+      com.github.nginx-proxy.nginx-proxy.loadbalance: "least_conn;"
+    deploy:
+      replicas: {{REPLICAS}}
+      resources:
+        limits: { cpus: "0.5", memory: 512M }
+    depends_on:
+      db: { condition: service_healthy }
+{{#redis}}
+      redis: { condition: service_healthy }
+{{/redis}}
+    networks:
+      default:
+        # Service khác trong dự án gọi api bằng tên này, không dùng tên ngắn "api".
+        aliases: [{{PROJECT}}-api]
+      external-network:
+{{#worker}}
+
+  worker:
+    image: {{IMAGE}}
+    command: {{WORKER}}
+    restart: unless-stopped
+    env_file: .env
+    deploy:
+      resources:
+        limits: { cpus: "0.5", memory: 512M }
+    depends_on:
+      db: { condition: service_healthy }
+{{#redis}}
+      redis: { condition: service_healthy }
+{{/redis}}
+{{/worker}}
+
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    shm_size: 256m
+    environment:
+      POSTGRES_USER: ${DB_USERNAME}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_DB: ${DB_DATABASE}
+    labels:
+      tuggo.backup: "postgres"
+    volumes:
+      - {{DATA}}/postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    deploy:
+      resources:
+        limits: { cpus: "1", memory: 1G }
+{{#redis}}
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASSWORD}
+    # noeviction: thà báo lỗi khi đầy còn hơn tự xóa job trong hàng đợi.
+    command:
+      - sh
+      - -c
+      - >-
+        exec redis-server --requirepass "$$REDISCLI_AUTH" --appendonly yes
+        --maxmemory 256mb --maxmemory-policy noeviction
+    volumes:
+      - {{DATA}}/redis:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    deploy:
+      resources:
+        limits: { cpus: "0.5", memory: 384M }
+{{/redis}}
+
+networks:
+  external-network:
+    external: true
+    name: {{NETWORK}}

@@ -1,0 +1,22 @@
+# Sinh tự động cho {{PROJECT}}. Không đưa file này vào git.
+NODE_ENV={{NODE_ENV}}
+PORT={{PORT}}
+
+DB_HOST=db
+DB_PORT=5432
+DB_USERNAME={{DBNAME}}
+DB_PASSWORD={{SECRET}}
+DB_DATABASE={{DBNAME}}
+{{#redis}}
+
+REDIS_HOST=redis
+REDIS_PORT=6379
+REDIS_PASSWORD={{SECRET}}
+{{/redis}}
+
+AUTH_JWT_ACCESS_TOKEN_KEY={{SECRET}}
+AUTH_JWT_REFRESH_TOKEN_KEY={{SECRET}}
+
+# Dùng cho label tuggo.headers.require và tuggo.headers.inject
+GATE_KEY={{SECRET}}
+INTERNAL_KEY={{SECRET}}
