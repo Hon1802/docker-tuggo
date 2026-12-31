@@ -1,0 +1,8 @@
+# Giả lập một máy EC2 Amazon Linux 2023 trống.
+ARG BASE=amazonlinux:2023
+FROM ${BASE}
+RUN dnf install -y -q systemd openssh-server iproute tar gzip procps-ng hostname openssl diffutils python3 >/dev/null \
+ && echo 'Port 2222' > /etc/ssh/sshd_config.d/port.conf && ssh-keygen -A >/dev/null \
+ && systemctl enable sshd && systemctl mask systemd-networkd-wait-online.service systemd-resolved.service
+STOPSIGNAL SIGRTMIN+3
+CMD ["/sbin/init"]
