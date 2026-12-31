@@ -1,0 +1,24 @@
+# Cấu hình riêng của server này. Sửa xong chạy: sudo tuggo init
+# Email nhận thông báo từ nhà cấp SSL (có thể bỏ trống)
+ACME_EMAIL=
+# Dùng khi thử nghiệm, chứng chỉ không được trình duyệt tin cậy nhưng không giới hạn số lần:
+# ACME_CA_URI=https://acme-staging-v02.api.letsencrypt.org/directory
+ACME_CA_URI=https://acme-v02.api.letsencrypt.org/directory
+
+# Mạng dùng chung giữa proxy và các container có domain
+NETWORK=external-network
+
+# Áp dụng khi container không khai báo label tương ứng
+DEFAULT_MAX_UPLOAD=100m
+DEFAULT_TIMEOUT=60s
+
+# Chỉ đặt true khi trước server có proxy khác mà bạn tin cậy (Cloudflare, load balancer)
+TRUST_DOWNSTREAM_PROXY=false
+
+BACKUP_TIME=02:30
+BACKUP_KEEP_DAYS=7
+DISK_WARN_PERCENT=85
+
+# Nâng phiên bản: chạy lại tests/integration.sh trước
+NGINX_PROXY_IMAGE=nginxproxy/nginx-proxy:1.11.9-alpine
+ACME_IMAGE=nginxproxy/acme-companion:2.8.4
