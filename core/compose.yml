@@ -1,0 +1,43 @@
+name: tuggo-core
+
+services:
+  nginx-proxy:
+    image: ${NGINX_PROXY_IMAGE}
+    container_name: nginx-proxy
+    restart: always
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      TRUST_DOWNSTREAM_PROXY: ${TRUST_DOWNSTREAM_PROXY}
+    volumes:
+      - ${TUGGO_ROOT}/proxy/certs:/etc/nginx/certs
+      - ${TUGGO_ROOT}/proxy/html:/usr/share/nginx/html
+      - ${TUGGO_ROOT}/proxy/vhost.d:/etc/nginx/vhost.d
+      - ${TUGGO_ROOT}/proxy/tuggo.d:/etc/nginx/tuggo.d:ro
+      - ${TUGGO_ROOT}/proxy/00-tuggo.conf:/etc/nginx/conf.d/00-tuggo.conf:ro
+      - /var/run/docker.sock:/tmp/docker.sock:ro
+    networks: [shared]
+
+  nginx-acme:
+    image: ${ACME_IMAGE}
+    container_name: nginx-acme
+    restart: always
+    depends_on: [nginx-proxy]
+    environment:
+      DEFAULT_EMAIL: ${ACME_EMAIL}
+      ACME_CA_URI: ${ACME_CA_URI}
+      NGINX_PROXY_CONTAINER: nginx-proxy
+    volumes:
+      - ${TUGGO_ROOT}/proxy/certs:/etc/nginx/certs
+      - ${TUGGO_ROOT}/proxy/html:/usr/share/nginx/html
+      - ${TUGGO_ROOT}/proxy/vhost.d:/etc/nginx/vhost.d
+      # Thiếu volume này thì tạo lại container là mất trạng thái, phải xin lại toàn bộ SSL.
+      - ${TUGGO_ROOT}/proxy/acme:/etc/acme.sh
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks: [shared]
+
+networks:
+  shared:
+    external: true
+    name: ${NETWORK}
