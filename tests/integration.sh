@@ -3,7 +3,7 @@
 #   tests/integration.sh up       dựng VPS trống
 #   tests/integration.sh install  chạy install.sh như người dùng
 #   tests/integration.sh images   nạp image dùng để test
-#   tests/integration.sh test <nhóm>   setup, misc, dbonly, deploy, final (xem tests/inner.sh)
+#   tests/integration.sh test <nhóm>   setup, misc, dbonly, deploy, final, update (xem tests/inner.sh)
 #   tests/integration.sh parallel      proxy, data, bad cùng lúc
 #   tests/integration.sh scan     quét cổng từ bên ngoài
 #   tests/integration.sh reboot   khởi động lại VPS rồi kiểm tra
@@ -47,7 +47,7 @@ case "${1:-}" in
     want="80 443 2222 "; docker exec $VPS test -e /etc/system-release && want="80 443 2222 9999 "
     echo "Cổng mở từ ngoài: $open (mong đợi: $want)"; [ "$open" = "$want" ] ;;
   reboot) docker restart -t 20 $VPS >/dev/null; docker exec $VPS bash /root/src/tests/inner.sh reboot ;;
-  all) for step in up install images "test setup" parallel "test misc dbonly deploy final" scan reboot scan; do
+  all) for step in up install images "test setup" parallel "test misc dbonly deploy final update" scan reboot scan; do
       echo "##### $step"; "$0" $step || { echo "##### HỎNG ở bước: $step"; exit 1; }; done; echo "##### TẤT CẢ ĐẠT" ;;
   down) docker rm -f $VPS; docker volume rm $VPS-docker $VPS-containerd ;;
   *) sed -n '2,12p' "$0"; exit 1 ;;

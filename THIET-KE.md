@@ -213,6 +213,7 @@ Server đã có container `nginx-proxy` của hệ thống khác thì `init` d�
 | `deploy`, `rollback` | Cập nhật và quay lui phiên bản | 2 |
 | `new --db-only`, `db info` | Postgres đứng riêng trong thư mục đang đứng; xem thông tin đăng nhập | 2 |
 | `db tunnel <dự án>` | In lệnh SSH tunnel để mở DB từ máy cá nhân | 2 |
+| `update` | Tải bản tuggo mới từ GitHub theo tag, hỏng thì tự trở lại bản cũ | 2 |
 | `prune` | Dọn image và cấu hình cũ, luôn hỏi trước | 3 |
 
 ## 9. Image `.tar` và deploy

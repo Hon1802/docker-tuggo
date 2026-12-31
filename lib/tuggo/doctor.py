@@ -7,11 +7,13 @@ import subprocess
 import time
 import urllib.request
 
+from . import __version__
 from . import backup as B
 from .agent import load_state, nginx_test
 from .check import DB_RE, LOCAL
-from .common import (ACME_CONTAINER, BACKUPS, CERTS, PROXY_CONTAINER, ROOT, config, container_env,
+from .common import (ACME_CONTAINER, BACKUPS, CERTS, PROXY_CONTAINER, ROOT, Fail, config, container_env,
                      container_labels, container_name, docker, inspect_all, is_running, run)
+from .update import newer
 
 
 def cert_days(host):
@@ -140,6 +142,12 @@ def doctor():
     u = shutil.disk_usage(ROOT)
     pct = round(u.used * 100 / u.total)
     add("warn" if pct >= int(cfg["DISK_WARN_PERCENT"]) else "ok", f"Ổ đĩa đã dùng {pct}%")
+    try:
+        tag = newer(timeout=5)
+        add("warn" if tag else "ok", f"Có bản tuggo mới {tag}, cập nhật bằng: tuggo update" if tag
+            else f"tuggo {__version__} là bản mới nhất")
+    except Fail:
+        pass        # không hỏi được GitHub thì không phải lỗi của server
     return out
 
 

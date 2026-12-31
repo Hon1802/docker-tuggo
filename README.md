@@ -33,7 +33,27 @@ Script tự dò cổng SSH và mở cổng đó trước khi bật tường lử
 Nếu nhà cung cấp có tường lửa riêng (Security Group), hãy mở 80 và 443 ở đó nữa.
 Trên Amazon Linux, script không cài tường lửa trong máy: Security Group là lớp bảo vệ duy nhất, chỉ nên mở SSH, 80 và 443.
 
-Cập nhật phiên bản mới: chép đè rồi chạy lại `install.sh`. Dữ liệu và `server.conf` được giữ nguyên.
+## Cập nhật tuggo
+
+```bash
+tuggo update --check          # có bản mới không
+tuggo update                  # tải bản mới nhất từ GitHub, hỏi lại rồi cài
+tuggo update --to v0.2.0      # cài đúng một phiên bản, dùng cả khi muốn trở lại bản cũ
+```
+
+- Dự án, database, chứng chỉ và `server.conf` giữ nguyên; tường lửa không bị đụng tới.
+- Bản mới được chạy thử trước. Cài lỗi hoặc rớt SSH giữa chừng thì tự trở lại bản cũ.
+- Website chỉ gián đoạn vài giây khi bản mới đổi cấu hình của nginx-proxy.
+- `tuggo doctor` nhắc khi có bản mới. Tuggo **không tự cập nhật**: nó chạy bằng quyền root nên việc cài luôn do bạn quyết định.
+- Server cài từ bản 0.1.0 chưa có lệnh này: chép mã nguồn mới lên và chạy lại `install.sh` một lần.
+
+**Phát hành bản mới** (dành cho tác giả): sửa `__version__` trong `lib/tuggo/__init__.py`, commit, rồi:
+
+```bash
+git tag v0.3.0 && git push origin master v0.3.0
+```
+
+Server chỉ thấy các tag dạng `v1.2.3`; commit chưa gắn tag thì không ảnh hưởng ai. Dùng bản fork thì đổi `UPDATE_REPO` trong `server.conf` (repo phải công khai).
 
 ## Thêm dự án
 
@@ -91,6 +111,15 @@ tuggo deploy shop-prod --image shop-api:1.5.0
 tuggo rollback shop-prod          # về bản trước
 tuggo releases shop-prod          # các bản quay lui được (giữ 3 bản cũ)
 ```
+
+Image nằm trên registry (GHCR, Docker Hub...) thì không cần chép file `.tar`, server tự tải về khi deploy:
+
+```bash
+docker login ghcr.io                                         # một lần, nếu image riêng tư (cùng quyền root với tuggo)
+tuggo deploy shop-prod --image ghcr.io/ban/shop-api:1.5.0
+```
+
+Dòng `image:` trong file của dự án phải là cùng tên `ghcr.io/ban/shop-api`. Mỗi bản dùng một số phiên bản mới: tag đã có trên server thì không được tải lại.
 
 `deploy` sao lưu DB, chạy thử bản mới mà chưa cho nhận request, rồi thay từng container một. Bản mới không khỏe thì bản cũ vẫn chạy và file cấu hình trở lại như trước.
 
@@ -183,6 +212,7 @@ Chạy bằng `tuggo up` (tự kiểm tra lỗi trước) hoặc `tuggo check` r
 | `tuggo doctor` | Kiểm tra DNS, SSL, cổng hở, Redis không mật khẩu, backup, ổ đĩa |
 | `tuggo up`, `down` `[dự án]` | Chạy, dừng dự án; `down` không xóa dữ liệu |
 | `tuggo deploy`, `rollback`, `releases` `[dự án]` | Cập nhật, quay lui, xem phiên bản |
+| `tuggo update` | Cập nhật chính tuggo, xem [Cập nhật tuggo](#cập-nhật-tuggo) |
 | `tuggo image load <file.tar>` | Kiểm tra rồi nạp image |
 | `tuggo new --db-only` | Tạo và chạy một Postgres trong thư mục đang đứng |
 | `tuggo db info [dự án]` | User, database, địa chỉ và chỗ lấy mật khẩu |

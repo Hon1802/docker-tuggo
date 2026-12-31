@@ -35,6 +35,7 @@ DEFAULTS = {
     "DISK_WARN_PERCENT": "85",
     "NGINX_PROXY_IMAGE": "nginxproxy/nginx-proxy:1.11.9-alpine",
     "ACME_IMAGE": "nginxproxy/acme-companion:2.8.4",
+    "UPDATE_REPO": "Hon1802/docker-tuggo",
 }
 
 

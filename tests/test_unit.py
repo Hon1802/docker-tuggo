@@ -6,9 +6,10 @@ import json
 import tarfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
-from tuggo import agent, backup, check, db, images, labels as L, new, project, render as R, yamlproj
+from tuggo import agent, backup, check, db, images, labels as L, new, project, render as R, update, yamlproj
 from tuggo.common import DEFAULTS, Fail, parse_env
 
 KEY = "abcdefgh12345678"
@@ -300,6 +301,62 @@ class Yaml(unittest.TestCase):
     def test_hint(self):
         with self.assertRaisesRegex(Fail, 'có phải "replicas"'):
             self.build(replica=2)
+
+
+class Update(unittest.TestCase):
+    def tags(self, *names):
+        return mock.patch.object(update, "fetch", lambda *a: json.dumps([{"name": n} for n in names]).encode())
+
+    def test_newest(self):
+        with self.tags("v0.9.0", "v0.10.0", "nightly", "v9.0.0-rc1"), mock.patch.object(update, "__version__", "0.9.0"):
+            self.assertEqual(update.releases(), ["v0.10.0", "v0.9.0"])      # so theo số, không theo chữ
+            self.assertEqual(update.newer(), "v0.10.0")
+        with self.tags("v0.9.0"), mock.patch.object(update, "__version__", "1.0.0"):
+            self.assertIsNone(update.newer())
+        with self.tags():
+            self.assertIsNone(update.newer())
+
+    def test_bad_answer(self):
+        with mock.patch.object(update, "fetch", lambda *a: b'{"message": "x"}'), self.assertRaises(Fail):
+            update.releases()
+
+    def pack(self, name, **kw):
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w:gz") as t:
+            m = tarfile.TarInfo(name)
+            for k, v in kw.items():
+                setattr(m, k, v)
+            m.size = 0 if kw else 2
+            t.addfile(m, io.BytesIO(b"hi"))
+        return buf.getvalue()
+
+    def test_unpack(self):
+        with tempfile.TemporaryDirectory() as d:
+            dest = Path(d) / "x"
+            dest.mkdir()
+            update.unpack(self.pack("docker-tuggo-0.2.0/lib/a.py"), dest)
+            self.assertEqual((dest / "lib/a.py").read_bytes(), b"hi")
+            for bad in (self.pack("r/../../evil"), self.pack("/etc/evil"),
+                        self.pack("r/link", type=tarfile.SYMTYPE, linkname="/etc/passwd"), b"not a tar"):
+                with self.assertRaises(Fail):
+                    update.unpack(bad, dest)
+            self.assertEqual([p.name for p in Path(d).iterdir()], ["x"])
+
+    def test_verify(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            (d / "lib/tuggo").mkdir(parents=True)
+            (d / "install.sh").write_text("")
+            (d / "tuggo").write_text("print('0.3.0')")
+            with self.assertRaisesRegex(Fail, "chưa có lệnh update"):
+                update.verify(d, "v0.3.0")
+            (d / "lib/tuggo/update.py").write_text("")
+            update.verify(d, "v0.3.0")
+            with self.assertRaisesRegex(Fail, "__version__"):
+                update.verify(d, "v0.4.0")
+            (d / "tuggo").write_text("def")
+            with self.assertRaisesRegex(Fail, "không chạy được"):
+                update.verify(d, "v0.3.0")
 
 
 if __name__ == "__main__":

@@ -73,6 +73,10 @@ def build():
     a.add_argument("--file", help="mặc định lấy bản mới nhất")
     a.add_argument("--swap", action="store_true")
     a.add_argument("--yes", "-y", action="store_true")
+    a = sub.add_parser("update", help="tải và cài bản tuggo mới từ GitHub; hỏng thì tự trở lại bản cũ")
+    a.add_argument("--check", action="store_true", help="chỉ xem có bản mới không")
+    a.add_argument("--to", metavar="PHIÊN_BẢN", help="cài đúng một phiên bản, ví dụ v0.2.0; dùng cả khi muốn trở lại bản cũ")
+    a.add_argument("--yes", "-y", action="store_true", help="không hỏi lại")
     sub.add_parser("agent", help="chạy nền bởi systemd")
     return p
 
@@ -146,7 +150,8 @@ def dispatch(a):
         if not a.dry_run:
             from .doctor import doctor
             print("\n== Kiểm tra")
-            return report(doctor())
+            # Mã 3: đã cài xong, chỉ là doctor thấy lỗi. tuggo update dựa vào đây để biết có phải trở lại bản cũ không.
+            return 3 if report(doctor()) else 0
     elif a.cmd == "check":
         return cmd_check(a.project)
     elif a.cmd in ("up", "down", "deploy", "rollback", "releases", "db"):
@@ -208,6 +213,9 @@ def dispatch(a):
     elif a.cmd == "restore":
         from .backup import restore
         restore(a.project, a.service, a.file, a.db, a.swap, a.yes)
+    elif a.cmd == "update":
+        from .update import update
+        update(a.to, a.check, a.yes)
     elif a.cmd == "agent":
         from .agent import watch
         watch()

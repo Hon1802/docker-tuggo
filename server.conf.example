@@ -22,3 +22,6 @@ DISK_WARN_PERCENT=85
 # Nâng phiên bản: chạy lại tests/integration.sh trước
 NGINX_PROXY_IMAGE=nginxproxy/nginx-proxy:1.11.9-alpine
 ACME_IMAGE=nginxproxy/acme-companion:2.8.4
+
+# Repo GitHub công khai mà "tuggo update" lấy bản mới. Đổi nếu bạn dùng bản fork của mình
+UPDATE_REPO=Hon1802/docker-tuggo

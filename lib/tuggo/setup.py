@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 
 from . import render as R
-from .common import (ACME_CONTAINER, APPS, BACKUPS, CODE, CONF, DATA, PROXY, PROXY_CONTAINER, ROOT,
+from .common import (ACME_CONTAINER, APPS, BACKUPS, CODE, CONF, DATA, DEFAULTS, PROXY, PROXY_CONTAINER, ROOT,
                      TUGGO_D, VHOST_D, Fail, bad, config, confirm, docker, ok, read_env_file,
                      run, warn, write_atomic)
 from .labels import parse_size, parse_time
@@ -261,6 +261,10 @@ class Init:
             if changed:
                 docker("exec", PROXY_CONTAINER, "nginx", "-s", "reload", check=False)
         self.do("chạy nginx-proxy và acme-companion", up)
+        for k in ("NGINX_PROXY_IMAGE", "ACME_IMAGE"):      # server.conf được giữ nguyên nên không tự lên theo bản tuggo mới
+            if self.cfg[k] != DEFAULTS[k]:
+                warn(f"server.conf đang dùng {self.cfg[k]}, bản tuggo này được kiểm thử với {DEFAULTS[k]}. "
+                     f"Muốn đổi: sửa {k} rồi chạy tuggo init (website gián đoạn vài giây)")
 
     def units(self):
         def install():

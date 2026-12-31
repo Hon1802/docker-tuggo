@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Chạy BÊN TRONG VPS giả lập, sau install.sh. Nhóm: setup, proxy, bad, data, misc, deploy, final, reboot
+# Chạy BÊN TRONG VPS giả lập, sau install.sh. Nhóm: setup, proxy, bad, data, misc, dbonly, deploy, final, update, reboot
 set -uo pipefail
 A=/opt/tuggo/apps
 W=/root/work; mkdir -p $W
@@ -348,6 +348,48 @@ final() {
   docker run -d --name ho -p 6390:6379 redis:7-alpine >/dev/null; sleep 1
   has "doctor bắt được Redis hở" "ho: Redis vào được không cần mật khẩu" "$(tuggo doctor)"
   docker rm -f ho >/dev/null; tuggo status
+}
+
+mkrel() { # mkrel <phiên bản> <lệnh sửa mã nguồn>: đóng gói một bản phát hành như GitHub
+  local d=$W/rel/docker-tuggo-$1; rm -rf $W/rel; mkdir -p $W/rel $GH/archive/refs/tags; cp -r /root/src $d
+  echo "__version__ = \"$1\"" > $d/lib/tuggo/__init__.py; sed -i "$FAKE" $d/lib/tuggo/update.py
+  (cd $d && eval "$2"); tar -czf $GH/archive/refs/tags/v$1.tar.gz -C $W/rel docker-tuggo-$1
+  TAGS="${TAGS:+$TAGS,}{\"name\":\"v$1\"}"; echo "[$TAGS]" > $W/gh/repos/Hon1802/docker-tuggo/tags; }
+
+update() { # GitHub giả chạy trên máy này; mỗi bản phát hành là mã nguồn hiện tại đổi số phiên bản
+  local cur ids conf out pid TAGS="" GH=$W/gh/Hon1802/docker-tuggo L=http://127.0.0.1:8099
+  local FAKE="s#https://api.github.com#$L#; s#https://github.com#$L#"
+  cur=$(tuggo --version); rm -rf $W/gh; mkdir -p $W/gh/repos/Hon1802/docker-tuggo
+  (cd $W/gh && exec python3 -m http.server 8099 --bind 127.0.0.1 >/dev/null 2>&1) & pid=$!
+  sed -i "$FAKE" /opt/tuggo/app/lib/tuggo/update.py
+  ids=$(docker ps -q | sort); conf=$(md5sum /opt/tuggo/server.conf)
+  mkrel $cur true; wait_for 10 curl -sf $L/
+  has "đang là bản mới nhất" "đã là bản mới nhất" "$(tuggo update)"
+  mkrel 90.0.0 "echo x > templates/moi"
+  has "--check báo bản mới" "có v90.0.0" "$(tuggo update --check)"; t "--check không cài gì" $cur "$(tuggo --version)"
+  has "doctor nhắc có bản mới" "Có bản tuggo mới v90.0.0" "$(tuggo doctor)"
+  has "không có người trả lời thì không tự cài" "thêm --yes" "$(tuggo update 2>&1 </dev/null)"; t "chưa cài" $cur "$(tuggo --version)"
+  tuggo update --yes > $W/update.log 2>&1 </dev/null; t "update" 0 $?
+  t "đã lên bản mới" 90.0.0 "$(tuggo --version)"; t "có file mới của bản mới" x "$(cat /opt/tuggo/app/templates/moi)"
+  t "agent chạy bằng bản mới" active "$(systemctl is-active tuggo-agent)"
+  t "không container nào bị tạo lại" "$ids" "$(docker ps -q | sort)"; t "server.conf giữ nguyên" "$conf" "$(md5sum /opt/tuggo/server.conf)"
+  t "website vẫn chạy" 200 "$(code api.blog.test /)"
+
+  mkrel 91.0.0 "echo 'x = (' > lib/tuggo/cli.py"
+  has "bản không chạy được bị chặn từ đầu" "không chạy được trên server này" "$(tuggo update --yes 2>&1)"; t "vẫn bản cũ" 90.0.0 "$(tuggo --version)"
+  mkrel 92.0.0 "sed -i 's/^    def units(self):/&\n        raise Fail(\"hong\")/' lib/tuggo/setup.py"
+  out=$(tuggo update --yes 2>&1); t "init của bản mới lỗi" 1 $?; has "báo đã trở lại" "đã trở lại 90.0.0" "$out"
+  t "trở lại bản cũ" 90.0.0 "$(tuggo --version)"; t "agent vẫn chạy" active "$(systemctl is-active tuggo-agent)"
+  mkrel 93.0.0 "sed -i '\$i touch $W/dang-cai; sleep 30' install.sh"; rm -f $W/dang-cai
+  tuggo update --yes >/dev/null 2>&1 & local up=$!; wait_for 30 test -e $W/dang-cai
+  t "đang cài dở" 93.0.0 "$(tuggo --version)"; kill -HUP $up; wait $up
+  t "rớt SSH giữa chừng: trở lại bản cũ" 90.0.0 "$(tuggo --version)"; t "agent vẫn chạy sau khi rớt SSH" active "$(systemctl is-active tuggo-agent)"
+  t "website vẫn chạy sau các lần hỏng" 200 "$(code api.blog.test /)"
+
+  tuggo update --to v$cur --yes >/dev/null 2>&1; t "--to trở lại bản đầu" $cur "$(tuggo --version)"
+  t "không để lại thư mục tạm" "" "$(ls -d /opt/tuggo/.update-* /opt/tuggo/app.new 2>/dev/null)"
+  kill $pid; sed -i "s#$L\"#https://github.com\"#; s#^API = .*#API = \"https://api.github.com\"#" /opt/tuggo/app/lib/tuggo/update.py
+  t "mã nguồn đã cài trùng bản gốc" "" "$(diff /root/src/lib/tuggo/update.py /opt/tuggo/app/lib/tuggo/update.py)"
 }
 
 reboot() {
