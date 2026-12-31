@@ -54,6 +54,35 @@ tuggo new web --domain shop.com --static --spa
 
 **Server chip ARM** (AWS t4g, m7g...): image phải build cho ARM, `docker build --platform linux/arm64 -t shop-api:1.4.0 .`. `tuggo image load` báo ngay nếu sai loại.
 
+## Chỉ cần database
+
+Dự án tạo bằng `tuggo new` đã có Postgres riêng. Khi cần một Postgres đứng một mình, có hai cách:
+
+```bash
+# Cách 1: tạo thư mục, đặt .env (không bắt buộc), gọi lệnh. DB chạy luôn.
+mkdir /opt/tuggo/apps/khodb && cd /opt/tuggo/apps/khodb
+nano .env
+tuggo new --db-only                    # thêm --version 17, --memory 1g nếu cần
+
+# Cách 2: tự đặt docker-compose.yml và .env vào thư mục, rồi
+tuggo up
+```
+
+**Thông tin đăng nhập nằm trong `.env`** của thư mục đó:
+
+```
+DB_USERNAME=khodb
+DB_PASSWORD='mat-khau-cua-ban'
+DB_DATABASE=khodb
+```
+
+- Thiếu dòng nào thì lệnh tự thêm dòng đó: user và database lấy theo tên thư mục, mật khẩu sinh ngẫu nhiên. Cũng nhận tên `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`.
+- Mật khẩu có `$` hoặc `#` thì đặt trong nháy đơn.
+- `tuggo db info` in user, database, địa chỉ kết nối và chỗ lấy mật khẩu; không in mật khẩu ra màn hình.
+- Ba giá trị này chỉ có tác dụng ở lần chạy đầu. Sau đó sửa `.env` **không** đổi mật khẩu trong DB; phải đổi bằng `ALTER USER` rồi mới sửa `.env`.
+- DB không mở ra internet. Mở từ máy bạn: `tuggo db tunnel`. Dự án khác trên cùng server: nối service vào mạng `khodb_default` (khai báo `external: true`) và dùng host `khodb-db`, cổng 5432.
+- Dữ liệu nằm ở `/opt/tuggo/data/khodb`, được backup hằng ngày như các dự án khác.
+
 ## Cập nhật phiên bản
 
 ```bash
@@ -155,6 +184,8 @@ Chạy bằng `tuggo up` (tự kiểm tra lỗi trước) hoặc `tuggo check` r
 | `tuggo up`, `down` `[dự án]` | Chạy, dừng dự án; `down` không xóa dữ liệu |
 | `tuggo deploy`, `rollback`, `releases` `[dự án]` | Cập nhật, quay lui, xem phiên bản |
 | `tuggo image load <file.tar>` | Kiểm tra rồi nạp image |
+| `tuggo new --db-only` | Tạo và chạy một Postgres trong thư mục đang đứng |
+| `tuggo db info [dự án]` | User, database, địa chỉ và chỗ lấy mật khẩu |
 | `tuggo db tunnel [dự án]` | In lệnh SSH để mở DB bằng DBeaver, pgAdmin |
 | `tuggo check [dự án]` | Kiểm tra file cấu hình |
 | `tuggo apply` | Áp dụng lại label và `.env` ngay |

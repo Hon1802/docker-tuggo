@@ -19,9 +19,9 @@ def build():
     a.add_argument("--no-firewall", action="store_true", help="không đụng tới tường lửa")
 
     a = sub.add_parser("new", help="tạo dự án từ mẫu")
-    a.add_argument("name")
-    a.add_argument("--domain", required=True)
-    a.add_argument("--env", default="prod", help="dev, uat, stg, prod... (mặc định prod)")
+    a.add_argument("name", nargs="?", help="với --db-only có thể bỏ trống: lấy tên thư mục đang đứng")
+    a.add_argument("--domain")
+    a.add_argument("--env", help="dev, uat, stg, prod... (mặc định prod)")
     a.add_argument("--image", help="ví dụ shop-api:1.4.0")
     a.add_argument("--port", type=int, default=5000, help="cổng ứng dụng nghe trong container")
     a.add_argument("--replicas", type=int, default=1, help="số bản sao để load balance")
@@ -33,6 +33,9 @@ def build():
 
     a.add_argument("--health", help="đường dẫn kiểm tra sức khỏe, ví dụ /api/health")
     a.add_argument("--yaml", action="store_true", help="tạo tuggo.yml thay cho file compose")
+    a.add_argument("--db-only", action="store_true", help="chỉ một Postgres, tạo xong chạy luôn; dùng .env đang có nếu thấy")
+    a.add_argument("--version", dest="pg_version", help="với --db-only: Postgres 13 đến 17 (mặc định 16)")
+    a.add_argument("--memory", help="với --db-only: giới hạn RAM (mặc định 512m)")
 
     def project(name, text):
         x = sub.add_parser(name, help=text)
@@ -54,8 +57,8 @@ def build():
     a = sub.add_parser("image", help="image load <file.tar>: kiểm tra rồi nạp image")
     a.add_argument("action", choices=["load"])
     a.add_argument("files", nargs="+")
-    a = sub.add_parser("db", help="db tunnel <dự án>: in lệnh SSH để mở database từ máy bạn")
-    a.add_argument("action", choices=["tunnel"])
+    a = sub.add_parser("db", help="db info <dự án>: thông tin đăng nhập; db tunnel <dự án>: lệnh SSH để mở từ máy bạn")
+    a.add_argument("action", choices=["info", "tunnel"])
     a.add_argument("project", nargs="?")
     a.add_argument("--port", type=int, default=5433, help="cổng trên máy bạn (mặc định 5433)")
     sub.add_parser("doctor", help="kiểm tra toàn bộ server")
@@ -106,23 +109,33 @@ def cmd_up(p):
 
 def cmd_tunnel(p, port):
     import os
-    from .common import read_env_file
+    from .db import login, running
     from .doctor import public_ip
     from .setup import ssh_ports
-    db = [c for c in p.containers(running_only=True) if "postgres" in c["Config"]["Image"]]
-    if not db:
-        raise Fail(f"{p.name} không có Postgres nào đang chạy")
-    ip = next(n["IPAddress"] for n in db[0]["NetworkSettings"]["Networks"].values() if n.get("IPAddress"))
-    env = dict(x.partition("=")[::2] for x in db[0]["Config"]["Env"])
+    c = running(p)
+    ip = next(n["IPAddress"] for n in c["NetworkSettings"]["Networks"].values() if n.get("IPAddress"))
+    db_user, database, where = login(p, c)
     ssh = sorted(ssh_ports() or {22})[0]
     user = os.environ.get("SUDO_USER") or "root"
     print("Chạy lệnh này trên máy của bạn và giữ cửa sổ đó mở (thêm -i <file khóa> nếu cần):\n")
     print(f"  ssh -N -L {port}:{ip}:5432 {'' if ssh == 22 else f'-p {ssh} '}{user}@{public_ip() or '<ip server>'}\n")
-    print(f"Rồi mở DBeaver hoặc pgAdmin: host localhost, cổng {port}, user {env.get('POSTGRES_USER', 'postgres')}, "
-          f"database {env.get('POSTGRES_DB', 'postgres')}.")
-    where = "DB_PASSWORD trong " if read_env_file(p.dir / ".env").get("DB_PASSWORD") else "xem "
-    print(f"Mật khẩu: {where}{p.dir / '.env'}")
+    print(f"Rồi mở DBeaver hoặc pgAdmin: host localhost, cổng {port}, user {db_user}, database {database}.")
+    print(f"Mật khẩu: {where}")
     print("Container DB được tạo lại thì địa chỉ đổi, hãy chạy lại lệnh này.")
+
+
+def cmd_new_db(a):
+    from . import db
+    wrong = [f"--{k}" for k in ("domain", "image", "worker", "health", "static", "spa", "redis", "yaml") if getattr(a, k)]
+    if wrong:
+        raise Fail(f"--db-only không đi cùng {', '.join(wrong)}")
+    p = db.create(a.name, a.env, a.dir, a.pg_version or "16", a.memory or "512m")
+    print(f"Đã tạo {p.dir / 'docker-compose.yml'}, đang chạy DB...", flush=True)
+    cmd_up(p)
+    db.wait_ready(p)
+    db.verify_login(p)
+    print()
+    db.info(p)
 
 
 def dispatch(a):
@@ -151,6 +164,9 @@ def dispatch(a):
             D.rollback(p, a.to, a.timeout)
         elif a.cmd == "releases":
             D.releases(p)
+        elif a.action == "info":
+            from .db import info
+            info(p)
         else:
             cmd_tunnel(p, a.port)
     elif a.cmd == "image":
@@ -158,9 +174,15 @@ def dispatch(a):
         refs = [r for f in a.files for r in load(f)]
         for r in refs:
             print(f"\nTiếp theo: tuggo deploy <dự án> --image {r}")
+    elif a.cmd == "new" and a.db_only:
+        cmd_new_db(a)
     elif a.cmd == "new":
         from .new import new
-        dest = new(a.name, a.env, a.domain, a.static, a.spa, a.image, a.port, a.replicas, a.redis,
+        if not a.name or not a.domain:
+            raise Fail("Thiếu tên dự án hoặc --domain. Chỉ cần database thì thêm --db-only.")
+        if a.pg_version or a.memory:
+            raise Fail("--version và --memory chỉ dùng với --db-only.")
+        dest = new(a.name, a.env or "prod", a.domain, a.static, a.spa, a.image, a.port, a.replicas, a.redis,
                    a.worker, a.dir, a.health, a.yaml)
         print(f"Đã tạo {dest}\n")
         cmd_check(str(dest))

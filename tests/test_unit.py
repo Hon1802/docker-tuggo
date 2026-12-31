@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
-from tuggo import agent, backup, check, images, labels as L, new, project, render as R, yamlproj
+from tuggo import agent, backup, check, db, images, labels as L, new, project, render as R, yamlproj
 from tuggo.common import DEFAULTS, Fail, parse_env
 
 KEY = "abcdefgh12345678"
@@ -186,6 +186,38 @@ def tar(path, arch="amd64", tags=("a:1",), mode="w"):
             info = tarfile.TarInfo(name)
             info.size = len(data)
             t.addfile(info, io.BytesIO(data.encode()))
+
+
+class DbOnly(unittest.TestCase):
+    def render(self, **kw):
+        import yaml
+        v = {"PROJECT": "kho-prod", "VERSION": "16", "MEMORY": "512M", "DATA": "/opt/tuggo/data/kho-prod",
+             "USER_VAR": "POSTGRES_USER", "PASSWORD_VAR": "DB_PASS", "DATABASE_VAR": "DB_NAME", **kw}
+        text = (Path(__file__).resolve().parents[1] / "templates/db/docker-compose.yml").read_text(encoding="utf-8")
+        return yaml.safe_load(new.render(text, v, {}))
+
+    def test_template(self):
+        m = self.render()
+        s = m["services"]["db"]
+        self.assertEqual(s["environment"], {"POSTGRES_USER": "${POSTGRES_USER}", "POSTGRES_PASSWORD": "${DB_PASS}",
+                                            "POSTGRES_DB": "${DB_NAME}"})
+        self.assertNotIn("ports", s)
+        self.assertEqual(s["networks"]["default"]["aliases"], ["kho-prod-db"])
+        s["volumes"] = [{"type": "bind"}]
+        self.assertEqual(check.lint(m, "external-network"), [])
+
+    def test_pick_first_filled(self):
+        self.assertEqual(db.pick({"DB_USERNAME": "", "POSTGRES_USER": "a"}, db.USER), "POSTGRES_USER")
+        self.assertIsNone(db.pick({"DB_USERNAME": ""}, db.USER))
+
+    def test_login_names_the_variable_without_value(self):
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, ".env").write_text(f"JWT={KEY}x\nDB_PASSWORD=khac-{KEY}\nPOSTGRES_PASSWORD={KEY}\n", encoding="utf-8")
+            p = type("P", (), {"dir": Path(d)})
+            out = db.login(p, {"Config": {"Env": ["POSTGRES_USER=kho", f"POSTGRES_PASSWORD={KEY}"]}})
+        self.assertEqual(out[:2], ("kho", "kho"))
+        self.assertTrue(out[2].startswith("POSTGRES_PASSWORD trong "))
+        self.assertNotIn(KEY, "".join(out))
 
 
 class Images(unittest.TestCase):

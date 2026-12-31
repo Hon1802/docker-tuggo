@@ -113,7 +113,11 @@ def find(arg=None):
 
 
 def new_env_password(path, key):
-    """Chỉ thêm khi chưa có: ghi đè là mất đường vào DB đang chạy."""
+    return new_env_value(path, key)
+
+
+def new_env_value(path, key, value=None):
+    """Chỉ thêm khi chưa có: ghi đè là mất đường vào DB đang chạy. Không có value thì sinh mật khẩu."""
     import os
     import secrets
     from .common import read_env_file
@@ -121,7 +125,7 @@ def new_env_password(path, key):
         return False
     text = path.read_text(encoding="utf-8") if path.exists() else "# Sinh tự động. Không đưa file này vào git.\n"
     text = re.sub(rf"^{key}=[ \t]*$\n?", "", text, flags=re.M)
-    write_atomic(path, text + ("" if text.endswith("\n") else "\n") + f"{key}={secrets.token_hex(24)}\n", 0o600)
+    write_atomic(path, text + ("" if text.endswith("\n") else "\n") + f"{key}={value or secrets.token_hex(24)}\n", 0o600)
     if hasattr(os, "chown"):
         st = path.parent.stat()
         os.chown(path, st.st_uid, st.st_gid)

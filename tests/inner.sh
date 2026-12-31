@@ -77,7 +77,9 @@ Y
 proxy() {
   local K I out; K=$(envof shop-prod GATE_KEY); I=$(envof shop-prod INTERNAL_KEY)
   t "http chuyển sang https" 301 "$(curl -s -o /dev/null -w '%{http_code}' --resolve api.blog.test:80:127.0.0.1 http://api.blog.test/)"
-  t "3 bản sao đều nhận request" 3 "$(for _ in $(seq 30); do c api.shop.test / -H "X-Api-Key: $K" | cut -d' ' -f1; done | sort -u | wc -l)"
+  # Mỗi tiến trình nginx đếm riêng và bắt đầu từ bản sao đầu tiên, nên phải gửi nhiều hơn hẳn số tiến trình.
+  out=$(for _ in $(seq 200); do c api.shop.test / -H "X-Api-Key: $K" | cut -d' ' -f1; done | sort | uniq -c)
+  t "3 bản sao đều nhận request, mỗi bản ít nhất 20/200" 3 "$(echo "$out" | awk '$1>=20' | wc -l)"
   head -c 3000000 /dev/zero > $W/3m; head -c 6000000 /dev/zero > $W/6m
   t "shop giới hạn 5m: gửi 3 MB" 200 "$(code api.shop.test / -H "X-Api-Key: $K" --data-binary @$W/3m)"
   t "shop giới hạn 5m: gửi 6 MB" 413 "$(code api.shop.test / -H "X-Api-Key: $K" --data-binary @$W/6m)"
@@ -301,6 +303,43 @@ P
   tuggo down one-prod >/dev/null 2>&1; tuggo up one-prod >/dev/null 2>&1; t "down rồi up lại" 0 $?
   t "status không có lỗi của dep, one" "" "$(tuggo status | grep -E '^  - (dep|one)')"
 }
+
+dbonly() {
+  local out S n; S=$A/luong1; docker image inspect postgres:16 >/dev/null 2>&1 || docker tag postgres:16-alpine postgres:16
+  # Luồng 1: tạo thư mục, cd vào, đặt .env, gọi lệnh.
+  mkdir -p $S; printf 'POSTGRES_USER=chu\r\nPOSTGRES_PASSWORD='"'"'Mat$khau#1 dai'"'"'\r\nPOSTGRES_DB=kho\r\nKHAC=giu-nguyen\r\n' > $S/.env
+  out=$(cd $S && tuggo new --db-only 2>&1 </dev/null); t "db-only trong thư mục có sẵn .env" 0 $?
+  has "in user" "User:      chu" "$out"; has "in database" "Database:  kho" "$out"; has "chỉ nơi lấy mật khẩu" "POSTGRES_PASSWORD trong $S/.env" "$out"
+  case "$out" in *'Mat$khau'*) t "không in mật khẩu ra màn hình" "" "lộ";; *) echo "  đạt   không in mật khẩu ra màn hình";; esac
+  t "không thêm biến thừa vào .env" 4 "$(wc -l < $S/.env)"; t ".env chỉ root đọc" 600 "$(stat -c %a $S/.env)"
+  n() { docker run --rm --network luong1_default -e PGPASSWORD="$1" postgres:16 psql -h luong1-db -U chu -d kho -Atc 'select 1' 2>&1 </dev/null | tail -1; }
+  t "dự án khác vào được bằng tên luong1-db" 1 "$(n 'Mat$khau#1 dai')"; has "sai mật khẩu bị từ chối" "password authentication failed" "$(n sai)"
+  t "không mở cổng ra host" "" "$(docker port luong1-db-1)"
+  has "db info" "Database:  kho" "$(cd $S && tuggo db info 2>&1 </dev/null)"
+  has "db tunnel đúng user" "user chu, database kho" "$(tuggo db tunnel luong1 2>&1 </dev/null)"
+  has "gọi lại thì không ghi đè" "đã có file cấu hình" "$(cd $S && tuggo new --db-only 2>&1 </dev/null)"
+  tuggo backup luong1 </dev/null >/dev/null; t "có trong backup" 1 "$(ls /opt/tuggo/backups/luong1/db/ | grep -c '^kho-')"
+  # Dữ liệu cũ: mất file compose và .env, hoặc sai mật khẩu, thì phải báo chứ không tạo mật khẩu mới.
+  tuggo down luong1 >/dev/null 2>&1 </dev/null; cp -p $S/.env $W/env.luu; rm $S/docker-compose.yml $S/.env
+  has "còn dữ liệu mà thiếu .env" "đã có dữ liệu" "$(cd $S && tuggo new --db-only 2>&1 </dev/null)"
+  sed 's/#1/#2/' $W/env.luu > $S/.env; has "mật khẩu khác với dữ liệu cũ" "không đăng nhập được" "$(cd $S && tuggo new --db-only 2>&1 </dev/null)"
+  tuggo down luong1 >/dev/null 2>&1 </dev/null; rm $S/docker-compose.yml; cp -p $W/env.luu $S/.env
+  has "sai phiên bản với dữ liệu cũ" "thuộc Postgres 16" "$(cd $S && tuggo new --db-only --version 17 2>&1 </dev/null)"
+  (cd $S && tuggo new --db-only >/dev/null 2>&1 </dev/null); t "đúng .env thì dùng lại dữ liệu cũ" 0 $?
+  # Không có .env: tự sinh. Dấu $ không đặt trong nháy đơn: báo, không chạy với mật khẩu sai.
+  out=$(tuggo new luong2 --db-only --memory 256m 2>&1 </dev/null); t "db-only có tên, chưa có .env" 0 $?
+  t "tự sinh mật khẩu" 48 "$(envof luong2-prod DB_PASSWORD | tr -d '\n' | wc -c)"; has "tên mặc định" "User:      luong2" "$out"
+  mkdir -p $A/luong4; echo 'DB_PASSWORD=abc$def' > $A/luong4/.env
+  has "mật khẩu có dấu đô la chưa đặt trong nháy" "nháy đơn" "$(cd $A/luong4 && tuggo new --db-only 2>&1 </dev/null)"; t "không để lại file compose dở" 0 "$(ls $A/luong4 | grep -c compose)"
+  # Luồng 2: tự đặt file compose rồi chạy.
+  mkdir -p $A/luong3; sed 's/luong2-prod/luong3/g' $A/luong2-prod/docker-compose.yml > $A/luong3/docker-compose.yml; cp $A/luong2-prod/.env $A/luong3/.env
+  (cd $A/luong3 && tuggo up >/dev/null 2>&1 </dev/null); t "đặt file compose rồi tuggo up" 0 $?
+  for n in luong3-db-1; do wait_for 40 sh -c "docker inspect -f '{{.State.Health.Status}}' $n | grep -q ^healthy"; done; has "db info với compose tự đặt" "luong3-db" "$(tuggo db info luong3 2>&1 </dev/null)"
+  has "đứng ở thư mục home thì từ chối" "tạo thư mục riêng" "$(cd /root && tuggo new --db-only 2>&1 </dev/null)"
+  mkdir -p /srv/luong3; has "trùng tên dự án khác" "đã được dự án" "$(cd /srv/luong3 && tuggo new --db-only 2>&1 </dev/null)"
+  has "cờ không hợp với db-only" "không đi cùng --domain" "$(tuggo new x --db-only --domain a.test 2>&1 </dev/null)"
+  has "new thường vẫn đòi domain" "Thiếu tên dự án hoặc --domain" "$(tuggo new x 2>&1 </dev/null)"
+  for n in luong1 luong2-prod luong3; do tuggo down $n >/dev/null 2>&1 </dev/null; rm -rf $A/$n /opt/tuggo/data/$n /opt/tuggo/backups/$n; done; rm -rf $A/luong4 /srv/luong3; }
 
 final() {
   local ip; ip=$(hostname -I | awk '{print $1}'); printf "$ip api.shop.test api.blog.test site.test old.test dep.test one.test\n" >> /etc/hosts
